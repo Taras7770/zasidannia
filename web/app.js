@@ -626,7 +626,8 @@ function docCard(d, opts = {}) {
     <div class="m">${d.from ? `Від: ${h(d.from)} · ` : ''}надійшов ${h(fmtRecv(d.recv))}</div>
     ${d.act && d.st !== 'info' ? `<div class="m act">Потрібно: <b>${h(d.act)}</b></div>` : ''}
     ${open ? dueLine(d) : ''}
-    <div class="btns">${open ? `<button class="btn sm" data-act="doc-done" data-id="${h(d.id)}">Виконано</button>` : ''}<button class="btn sec sm" data-act="doc-open" data-id="${h(d.id)}">Деталі</button>${link ? `<a class="btn ghost sm" href="${h(link)}" target="_blank" rel="noopener">Е-суд</a>` : ''}</div></div>`;
+    ${d.hear ? `<div class="m">Засідання за цим документом: <b>${h(fmtDT(d.hear))}</b>${d.hw ? ` (${h(d.hw)})` : ''}</div>` : ''}
+    <div class="btns">${d.case && !d.item ? `<button class="btn sm" data-act="watch-case" data-case="${h(d.case)}">Додати справу</button>` : ''}${open ? `<button class="btn sm" data-act="doc-done" data-id="${h(d.id)}">Виконано</button>` : ''}<button class="btn sec sm" data-act="doc-open" data-id="${h(d.id)}">Деталі</button>${link ? `<a class="btn ghost sm" href="${h(link)}" target="_blank" rel="noopener">Е-суд</a>` : ''}</div></div>`;
 }
 function viewDocs() {
   let out = `<div class="head"><h1>Документи</h1><button class="btn sec sm" data-act="refresh" ${S.busy ? 'disabled' : ''}>Оновити</button></div>`;
@@ -665,6 +666,10 @@ function openDoc(id) {
     ${d.proc ? `<div class="m">Провадження № ${h(d.proc)}</div>` : ''}
     ${d.court ? `<div class="m">${h(d.court)}</div>` : ''}
     <div class="m">${d.from ? `Від: ${h(d.from)} · ` : ''}надійшов ${h(fmtRecv(d.recv))}</div>
+    ${d.case && !d.item ? `<div class="btns"><button class="btn sm" data-act="watch-case" data-case="${h(d.case)}">Додати справу до мого списку</button></div>` : ''}
+    ${d.hear ? `<h2>Засідання за цим документом</h2><div class="card"><div class="t">${h(fmtDT(d.hear))}${d.hw ? ` · ${h(d.hw)}` : ''}</div>
+      <div class="m">${m.hh ? 'Ви приховали це засідання у списку.' : d.item && d.item.nh ? 'Стеження за засіданнями цієї справи вимкнено, тому у списку його немає.' : 'Застосунок показує його у розділі «Засідання», доки суд не внесе дату в розклад.'}</div>
+      ${m.hh ? `<div class="btns"><button class="btn sec sm" data-act="dh-show" data-doc="${h(d.id)}">Повернути у список</button></div>` : ''}</div>` : ''}
     <h2>Що потрібно</h2>
     <div class="card"><div class="t">${h(d.act || 'Реакція не потрібна')} ${d.st === 'done' ? '<span class="tag">виконано</span>' : d.st === 'skip' ? '<span class="tag past">без реакції</span>' : ''}</div>
       ${d.act || d.dueD ? dueLine(d) : ''}
@@ -936,6 +941,24 @@ function removeManual(id) {
 }
 // Усі засідання справи: дані суду плюс ручні записи.
 // Ручний запис не показується, коли суд уже вніс засідання на той самий день.
+// ---------- Засідання з ухвал (поле hear у реєстрі документів) ----------
+// Ухвала про відкриття провадження або про відкладення називає дату засідання раніше,
+// ніж суд вносить її в розклад. Такі дати показуємо з позначкою «за ухвалою».
+function docHearList() {
+  if (!S.docs) return [];
+  const from = kyivNowIso(Date.now() - 3 * 36e5);
+  const best = new Map();
+  for (const d of S.docs.docs) {
+    if (!d || !d.id || !d.case || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(d.hear || '') || d.hear < from) continue;
+    if ((S.dm[d.id] || {}).hh) continue; // користувач приховав це засідання
+    const k = `${esKey(d.case)}|${d.hear.slice(0, 10)}`;
+    const prev = best.get(k);
+    if (!prev || (d.recv || '') > (prev.recv || '')) best.set(k, d);
+  }
+  return [...best.values()];
+}
+const docHearRow = (d, number, court) => ({ iso: d.hear, case: number, court: d.court || court || '', room: '', judges: '', involved: '', desc: d.hw ? `${d.hw}. ${d.name || ''}` : d.name || '', manual: true, doc: d.id });
+
 function itemHearings(it) {
   const rows = (S.hearings[it.id] || []).slice();
   if (it.t !== 'case') return rows;
@@ -951,6 +974,18 @@ function itemHearings(it) {
       continue;
     }
     rows.push({ iso: m.iso, case: it.number, court: court || m.court || '', room: m.room || '', judges: '', involved: '', desc: m.note || '', manual: true, pov: m.src === 'pov', mid: m.id });
+  }
+  // дата з ухвали: лише якщо на цей день ще немає ні запису суду, ні ручного запису, ні повістки
+  const key = esKey(it.number);
+  for (const d of docHearList()) {
+    if (esKey(d.case) !== key) continue;
+    const day = d.hear.slice(0, 10);
+    const i = rows.findIndex((r) => r.iso.slice(0, 10) === day);
+    if (i >= 0) {
+      rows[i] = { ...rows[i], uhv: d.id, uhvT: rows[i].iso !== d.hear ? d.hear.slice(11) : '' };
+      continue;
+    }
+    rows.push(docHearRow(d, it.number, court));
   }
   return rows.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0));
 }
@@ -999,7 +1034,7 @@ async function notifyNow(list) {
     console.warn(e);
   }
 }
-const rowUid = (r) => (r.manual ? `m|${r.mid}` : hearingUid(r));
+const rowUid = (r) => (r.doc ? `d|${r.doc}` : r.manual ? `m|${r.mid}` : hearingUid(r));
 // Засідання за запитом без нагадувань (наприклад, засідання колеги) не є «моїми»
 const isMine = (it) => !(it.t === 'kw' && it.rm === false);
 
@@ -1015,6 +1050,16 @@ function agenda(includePastHours = 3) {
       const prev = map.get(u);
       if (!prev || (prev.item.t === 'kw' && it.t === 'case')) map.set(u, { ...r, uid: u, item: it });
     }
+  }
+  // засідання з ухвал у справах, яких немає у списку (або які лежать в архіві)
+  const known = new Map(active().filter((i) => i.t === 'case').map((i) => [esKey(i.number), i]));
+  for (const d of docHearList()) {
+    const it = known.get(esKey(d.case));
+    if (it && !it.arch) continue; // активну справу вже оброблено вище (або для неї вимкнено стеження)
+    if (it && it.nh) continue;
+    const r = docHearRow(d, d.case, '');
+    const u = rowUid(r);
+    if (!map.has(u)) map.set(u, { ...r, uid: u, item: it || { id: '', t: 'doc', number: d.case }, noItem: !it });
   }
   // якщо справа є у списку, беремо її назву і для збігів за учасником
   const byCase = new Map(live().filter((i) => i.t === 'case').map((i) => [normCase(i.number), i]));
@@ -1220,7 +1265,7 @@ function hearingCard(x, opts = {}) {
     <div class="m">№ ${h(x.case)}${x.room ? ` · зал ${h(x.room)}` : ''}</div>
     <div class="m">${h(x.court)}</div>
     <div class="m clamp">${h(x.desc)}</div>
-    <div style="margin-top:4px">${x.manual ? `<span class="tag man">${x.pov ? 'за повісткою' : 'вручну'}</span>` : x.pov ? '<span class="tag man">є повістка</span>' : ''}${x.wasManual ? `<span class="tag new">час змінено, ${x.pov ? 'за повісткою' : 'вручну'} було ${h(x.wasManual)}</span>` : ''}${x.clash ? `<span class="tag new">накладка${x.clashBusy ? `: ${h(x.clashBusy)}` : ''}</span>` : ''}${isNew ? '<span class="tag new">нове</span>' : ''}${past ? '<span class="tag past">минуло</span>' : n <= 1 && !opts.noSoon ? `<span class="tag soon">${n === 0 ? 'сьогодні' : 'завтра'}</span>` : ''}${x.item && x.item.t === 'kw' ? `<span class="tag">за запитом: ${h(x.item.query)}</span>` : ''}</div>
+    <div style="margin-top:4px">${x.noItem ? '<span class="tag due">справи немає у списку</span>' : ''}${x.uhvT ? `<span class="tag new">в ухвалі час ${h(x.uhvT)}</span>` : ''}${x.manual ? `<span class="tag man">${x.doc ? 'за ухвалою' : x.pov ? 'за повісткою' : 'вручну'}</span>` : x.pov ? '<span class="tag man">є повістка</span>' : ''}${x.wasManual ? `<span class="tag new">час змінено, ${x.pov ? 'за повісткою' : 'вручну'} було ${h(x.wasManual)}</span>` : ''}${x.clash ? `<span class="tag new">накладка${x.clashBusy ? `: ${h(x.clashBusy)}` : ''}</span>` : ''}${isNew ? '<span class="tag new">нове</span>' : ''}${past ? '<span class="tag past">минуло</span>' : n <= 1 && !opts.noSoon ? `<span class="tag soon">${n === 0 ? 'сьогодні' : 'завтра'}</span>` : ''}${x.item && x.item.t === 'kw' ? `<span class="tag">за запитом: ${h(x.item.query)}</span>` : ''}</div>
     </div></div></button>`;
 }
 function viewAgenda() {
@@ -1647,8 +1692,14 @@ function openHearingMenu(uid) {
         <input type="text" name="note" maxlength="120" placeholder="Примітка: зал, суддя, що погоджено">
         <button class="btn wide" style="margin-top:4px">Додати засідання</button>
       </form>
-      ${x.manual ? `<button class="mi bad" data-act="mh-del" data-mid="${h(x.mid)}"><b>Видалити цей запис</b><small>${x.pov ? 'Засідання внесено за повісткою' : 'Засідання введено вручну'}</small></button>` : ''}
+      ${x.doc ? `<button class="mi" data-act="doc-open" data-id="${h(x.doc)}"><b>Відкрити ухвалу</b><small>Дату засідання взято з цього документа</small></button>
+      <button class="mi bad" data-act="dh-hide" data-doc="${h(x.doc)}"><b>Приховати це засідання</b><small>Запис за ухвалою зникне зі списку</small></button>` : ''}
+      ${x.manual && !x.doc ? `<button class="mi bad" data-act="mh-del" data-mid="${h(x.mid)}"><b>Видалити цей запис</b><small>${x.pov ? 'Засідання внесено за повісткою' : 'Засідання введено вручну'}</small></button>` : ''}
       <button class="mi" data-act="hm-nh" data-id="${h(it.id)}"><b>Не стежити за засіданнями справи</b><small>Справа залишиться у списку. Рішення надходитимуть.</small></button>`;
+  } else if (it.t === 'doc') {
+    btns += `<button class="mi" data-act="watch-case" data-case="${h(x.case)}"><b>Додати справу</b><small>Справа зʼявиться у моєму списку. Засідання залишиться.</small></button>
+      <button class="mi" data-act="doc-open" data-id="${h(x.doc)}"><b>Відкрити ухвалу</b><small>Дату засідання взято з цього документа</small></button>
+      <button class="mi bad" data-act="dh-hide" data-doc="${h(x.doc)}"><b>Приховати це засідання</b><small>Запис за ухвалою зникне зі списку</small></button>`;
   } else {
     btns += `<button class="mi" data-act="watch-case" data-case="${h(x.case.split('(')[0])}"><b>Стежити за цією справою</b><small>Додати справу до мого списку</small></button>
       <button class="mi" data-act="open" data-id="${h(it.id)}"><b>Відкрити запит «${h(it.query)}»</b><small>Усі засідання за цим запитом</small></button>`;
@@ -1955,6 +2006,15 @@ document.addEventListener('click', async (e) => {
     if (it) esMark(it);
     if ($('#dlg').open && S.openId) openItem(S.openId);
     else render();
+  } else if (a === 'dh-hide') {
+    setMark(el.dataset.doc, { hh: true });
+    if ($('#dlg').open) closeDlg();
+    render();
+    toast('Засідання приховано. Повернути його можна у вікні документа.');
+  } else if (a === 'dh-show') {
+    setMark(el.dataset.doc, { hh: false });
+    openDoc(el.dataset.doc);
+    toast('Засідання знову у списку');
   } else if (a === 'doc-open') openDoc(el.dataset.id);
   else if (a === 'doc-done' || a === 'doc-skip' || a === 'doc-reopen') {
     setMark(el.dataset.id, { s: a === 'doc-done' ? 'done' : a === 'doc-skip' ? 'skip' : 'open' });
