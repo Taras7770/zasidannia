@@ -10,13 +10,13 @@ import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { TsvParser } from './tsv.mjs';
+import { findArchives } from './edrsr-archives.mjs';
 import { shardKey, caseBase, hash32, kyivToday } from '../web/core.js';
 
 const VERSION = 3;
 const DAY0 = Date.UTC(2000, 0, 1);
 const days = (d) => Math.round((Date.parse(d + 'T00:00:00Z') - DAY0) / 864e5) || 0;
 const UA = { 'User-Agent': 'zasidannia-open-data-reader/1.0 (personal court calendar)' };
-const KNOWN = { 2026: '16ab7f06-7414-405f-8354-0a492475272d', 2025: '2a95ae17-ed46-42ae-ad66-dd9b7a727bb7' };
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
   const m = /^--([^=]+)(?:=(.*))?$/.exec(a);
   return m ? [m[1], m[2] ?? true] : [a, true];
@@ -33,53 +33,6 @@ const NFILES = +(args.files || 0) || 6000 * (+today.slice(0, 4) - +cutoff.slice(
 const PARTS = 128;
 const TMP = args.tmp || '/tmp/dparts';
 
-// Паспорти тих самих архівів на сайті ДСА (court.gov.ua). Архіву за 2026 рік там немає.
-const DSA = { 2023: 826, 2024: 829, 2025: 879 };
-async function findZipDsa(year) {
-  if (!DSA[year]) return null;
-  const pass = await (await fetch(`https://dsa.court.gov.ua/open_data_json.php?json=${DSA[year]}`, { headers: UA })).json();
-  const url = pass['Файли'].map((o) => Object.values(o)[0]).find((u) => /\.zip$/i.test(u));
-  if (!url) return null;
-  const h = await fetch(url, { method: 'HEAD', headers: UA });
-  if (!h.ok) return null;
-  const lm = h.headers.get('last-modified');
-  return { url, modified: lm ? new Date(lm).toISOString() : 'dsa', size: +h.headers.get('content-length') || 0 };
-}
-async function findZip(year) {
-  try {
-    const r = await findZipDsa(year);
-    if (r) return r;
-  } catch (e) {
-    console.warn(`Сайт ДСА (${year}):`, e.message);
-  }
-  try {
-    return await findZipGov(year);
-  } catch (e) {
-    console.warn(`data.gov.ua (${year}):`, e.message);
-    return null;
-  }
-}
-async function findZipGov(year) {
-  const pick = (pkg) => {
-    const r = (pkg.resources || []).filter((x) => /zip/i.test(x.format) && x.url.includes(String(year)))
-      .sort((a, b) => (a.last_modified < b.last_modified ? 1 : -1))[0];
-    return r ? { url: r.url, modified: r.last_modified, size: r.size } : null;
-  };
-  if (KNOWN[year]) {
-    const j = await (await fetch(`https://data.gov.ua/api/3/action/package_show?id=${KNOWN[year]}`, { headers: UA })).json();
-    const r = pick(j.result);
-    if (r) return r;
-  }
-  const q = encodeURIComponent(`title:"реєстр судових рішень за ${year} рік"`);
-  const j = await (await fetch(`https://data.gov.ua/api/3/action/package_search?rows=10&q=${q}`, { headers: UA })).json();
-  for (const p of j.result.results) {
-    if (p.title.includes(String(year))) {
-      const r = pick(p);
-      if (r) return r;
-    }
-  }
-  return null;
-}
 async function readEntry(zip, name, onRow) {
   const child = spawn('unzip', ['-p', zip, name], { stdio: ['ignore', 'pipe', 'inherit'] });
   const parser = new TsvParser(onRow);
@@ -92,6 +45,7 @@ async function readEntry(zip, name, onRow) {
 
 const zips = [];
 const sourceModified = {};
+let missing = [];
 if (args.zip) {
   for (const z of String(args.zip).split(',')) zips.push(z);
   sourceModified.local = 'local';
@@ -100,17 +54,17 @@ if (args.zip) {
   for (let y = +cutoff.slice(0, 4); y <= +today.slice(0, 4); y++) years.push(y);
   mkdirSync('/tmp/edrsr', { recursive: true });
   // Спочатку шукаємо всі архіви, щоб не завантажувати гігабайти даремно
-  const infos = {};
-  for (const y of years) {
-    infos[y] = await findZip(y);
-    if (!infos[y]) {
-      // Без архіву за рік зникли б усі рішення цього року. Краще залишити попередні дані.
-      console.error(`Архів за ${y} рік не знайдено. Дані про рішення не оновлено.`);
-      process.exit(2);
-    }
+  let infos;
+  try {
+    ({ infos, missing } = await findArchives(years, +today.slice(0, 4), { prevUrl: args.prev || '' }));
+  } catch (e) {
+    console.error(`Дані про рішення не оновлено: ${e.message}`);
+    process.exit(2);
   }
+  if (missing.length) console.warn(`Архіву за ${missing.join(', ')} рік ще немає. Беремо решту років.`);
   for (const y of years) {
     const info = infos[y];
+    if (!info) continue;
     const file = `/tmp/edrsr/${y}.zip`;
     console.log(`Завантаження ${info.url} (${info.size} байт, оновлено ${info.modified})`);
     const r = await fetch(info.url, { headers: UA });
@@ -217,7 +171,7 @@ for (let i = 0; i < PARTS; i++) {
 }
 kept = rowsOut;
 writeFileSync(join(OUT, 'dec.json'), JSON.stringify({
-  v: VERSION, built: new Date().toISOString(), sourceModified, from: cutoff, rows: kept, bad, forms, kinds, n: NFILES, day0: '2000-01-01', courts: courtList.map((c) => c[1]),
+  v: VERSION, built: new Date().toISOString(), sourceModified, missing, from: cutoff, rows: kept, bad, forms, kinds, n: NFILES, day0: '2000-01-01', courts: courtList.map((c) => c[1]),
   source: 'ДСА України, набір «Єдиний державний реєстр судових рішень», data.gov.ua',
 }));
 console.log(`Рішень: ${kept} з ${cutoff}, файлів: ${files} (${(bytes / 1e6).toFixed(1)} МБ)`);

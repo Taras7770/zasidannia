@@ -76,4 +76,31 @@ assert.deepEqual(extractCaseNumbers(await fileToText(new TextEncoder().encode('a
   assert.deepEqual(docDue({ due: '2026-11-20', dk: 'p' }, { due: '2026-11-18' }), { date: '2026-11-18', kind: 'u' });
   assert.equal(docDue({}, null), null);
 }
+// Архіви рішень на початку нового року
+{
+  const { findArchives } = await import('../scripts/edrsr-archives.mjs');
+  const { decSourceTime } = await import('../web/core.js');
+  const portal = (have, { fail = 0, prev = {} } = {}) => async (url) => {
+    const json = (o) => ({ ok: true, json: async () => o });
+    if (url === 'prev') return json({ sourceModified: prev });
+    if (url.includes('dsa.court.gov.ua')) return { ok: false, status: 503 };
+    const year = url.includes('16ab7f06') ? 2026 : url.includes('2a95ae17') ? 2025 : +/(20\d\d)/.exec(decodeURIComponent(url).split('q=')[1])[1];
+    if (year === fail) return { ok: false, status: 502 };
+    const pkg = { title: `Єдиний державний реєстр судових рішень за ${year} рік`, resources: have.includes(year) ? [{ format: 'ZIP', url: `https://x/${year}.zip`, last_modified: `${year}-12-30T10:00:00`, size: 1 }] : [] };
+    return json({ result: url.includes('package_show') ? pkg : { results: [pkg] } });
+  };
+  const years = [2024, 2025, 2026, 2027];
+  const old = [2024, 2025, 2026];
+  const warn = console.warn; console.warn = () => {};
+  const a = await findArchives(years, 2027, { get: portal(old), prevUrl: 'prev' });
+  assert.deepEqual(a.missing, [2027]); assert.deepEqual(Object.keys(a.infos), ['2024', '2025', '2026']);
+  assert.deepEqual((await findArchives(years, 2027, { get: portal(years) })).missing, []);
+  await assert.rejects(findArchives(years, 2027, { get: portal([2025, 2026, 2027]) }), /2024/);
+  await assert.rejects(findArchives(years, 2027, { get: portal(old, { fail: 2027 }) }), /502/);
+  await assert.rejects(findArchives(years, 2027, { get: portal(old, { prev: { 2027: 'x' } }), prevUrl: 'prev' }), /раніше/);
+  await assert.rejects(findArchives([2025, 2026], 2026, { get: portal([2025]) }), /2026/);
+  console.warn = warn;
+  assert.equal(decSourceTime({ 2025: 'dsa', 2026: '2026-12-20T10:00:00.123456' }), Date.parse('2026-12-20T10:00:00.123Z'));
+  assert.equal(decSourceTime({ local: 'local' }), 0); assert.equal(decSourceTime(null), 0);
+}
 console.log('OK');

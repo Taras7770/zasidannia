@@ -8,6 +8,7 @@ on:
       - 'test/**'
       - 'scripts/build-data.mjs'
       - 'scripts/build-decisions.mjs'
+      - 'scripts/edrsr-archives.mjs'
       - 'scripts/tsv.mjs'
       - 'scripts/restore-decisions.mjs'
       - 'scripts/selfcheck.mjs'
@@ -52,7 +53,7 @@ jobs:
         id: dec
         continue-on-error: true
         run: |
-          node --max-old-space-size=6000 scripts/build-decisions.mjs --out=web/data
+          node --max-old-space-size=6000 scripts/build-decisions.mjs --out=web/data --prev="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/dec.json"
           du -sh web/data/d 2>/dev/null || true
       # Якщо свіжого архіву ЄДРСР немає, залишаємо попередні дані про рішення:
       # спочатку з кешу завдання, а якщо кешу ще немає, то з опублікованого сайту.

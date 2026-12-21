@@ -458,3 +458,9 @@ export async function fileToText(buf) {
   }
   return /<\w+[^>]*>/.test(text.slice(0, 2000)) ? xmlToText(text) : text;
 }
+
+// Дата найсвіжішого архіву рішень (мс) або 0, якщо вона невідома
+export function decSourceTime(sourceModified) {
+  return Math.max(0, ...Object.values(sourceModified || {})
+    .map((v) => Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(v) ? v : v + 'Z') || 0));
+}

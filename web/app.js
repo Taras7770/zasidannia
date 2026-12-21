@@ -1,7 +1,7 @@
 import {
   DataClient, normCase, normText, tokenize, kyivDate, kyivToday, kyivNowIso, hearingUid, hash32,
   mergeItems, sameItems, utf8ToB64, b64ToUtf8, buildIcs, extractCaseNumbers, fileToText,
-  caseBase, mergeRead, reviewUrl, mergeMarks, docStatus, docDue,
+  caseBase, mergeRead, reviewUrl, mergeMarks, docStatus, docDue, decSourceTime,
 } from './core.js';
 
 // ---------- Сховище ----------
@@ -842,7 +842,7 @@ function trackedCases() {
 }
 async function refreshDecisions() {
   const meta = await dc.decMeta(true);
-  S.decMeta = meta ? { built: meta.built, from: meta.from, sourceModified: meta.sourceModified } : null;
+  S.decMeta = meta ? { built: meta.built, from: meta.from, sourceModified: meta.sourceModified, missing: meta.missing } : null;
   LS.set('ct.decmeta', S.decMeta);
   if (!meta) return;
   const tracked = trackedCases();
@@ -914,6 +914,11 @@ function viewDecisions() {
       ${esMissing().length ? `<div class="btns" style="margin-bottom:12px"><button class="btn sec sm" data-act="es-missing">У кабінеті є ще ${esMissing().length} справ не зі списку</button></div>` : ''}`;
   }
   if (!S.decMeta) return out + `<div class="empty"><b>Даних про рішення ще немає</b>Застосунок завантажить їх під час наступного оновлення.</div>`;
+  const srcAt = decSourceTime(S.decMeta.sourceModified);
+  if (srcAt) {
+    const txt = new Date(srcAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
+    out += `<p class="sub">Дані реєстру рішень від ${h(txt)}${Date.now() - srcAt > 7 * 864e5 ? ' <span class="warn">(застарілі)</span>' : ''}.${(S.decMeta.missing || []).length ? ` Архіву за ${h(S.decMeta.missing.join(', '))} рік ДСА ще не опублікувала.` : ''}</p>`;
+  }
   out += `<p class="sub">Нові рішення та прочитані за останні 90 днів. Усі рішення з ${h(fmtD(S.decMeta.from))} є у вікні справи. ДСА публікує ці дані із затримкою 1-3 дні.</p>`;
   if (!unread.length && !rest.length) return out + `<div class="empty"><b>Нових рішень немає</b>Старіші рішення відкрийте у вікні справи.</div>`;
   if (unread.length) out += `<h2>Нові рішення з реєстру (${unread.length})</h2>` + unread.map((d) => decCard(d)).join('');
