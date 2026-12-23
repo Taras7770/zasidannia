@@ -1,7 +1,7 @@
 import {
   DataClient, normCase, normText, tokenize, kyivDate, kyivToday, kyivNowIso, hearingUid, hash32,
   mergeItems, sameItems, utf8ToB64, b64ToUtf8, buildIcs, extractCaseNumbers, fileToText,
-  caseBase, mergeRead, reviewUrl, mergeMarks, docStatus, docDue, decSourceTime,
+  caseBase, mergeRead, reviewUrl, mergeMarks, docStatus, docDue, decSourceTime, holidayInfo,
 } from './core.js';
 
 // ---------- Сховище ----------
@@ -1273,6 +1273,15 @@ function hearingCard(x, opts = {}) {
     <div style="margin-top:4px">${x.noItem ? '<span class="tag due">справи немає у списку</span>' : ''}${x.uhvT ? `<span class="tag new">в ухвалі час ${h(x.uhvT)}</span>` : ''}${x.manual ? `<span class="tag man">${x.doc ? 'за ухвалою' : x.pov ? 'за повісткою' : 'вручну'}</span>` : x.pov ? '<span class="tag man">є повістка</span>' : ''}${x.wasManual ? `<span class="tag new">час змінено, ${x.pov ? 'за повісткою' : 'вручну'} було ${h(x.wasManual)}</span>` : ''}${x.clash ? `<span class="tag new">накладка${x.clashBusy ? `: ${h(x.clashBusy)}` : ''}</span>` : ''}${isNew ? '<span class="tag new">нове</span>' : ''}${past ? '<span class="tag past">минуло</span>' : n <= 1 && !opts.noSoon ? `<span class="tag soon">${n === 0 ? 'сьогодні' : 'завтра'}</span>` : ''}${x.item && x.item.t === 'kw' ? `<span class="tag">за запитом: ${h(x.item.query)}</span>` : ''}</div>
     </div></div></button>`;
 }
+// ---------- Новорічна тема (тимчасова, дати в core.js) ----------
+const NY_ART = '<svg viewBox="0 0 320 110" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><circle cx="178" cy="34" r="11" fill="#fdf3cf"/><circle cx="173" cy="31" r="10" fill="#1b3a66"/><path fill="#33598c" d="M0 92q80-22 170-6t150-12v36H0z"/><path fill="#1f5a4c" d="M208 50l9.1 14h-4.2l8.4 12.6h-4.9l8.4 12.6h-14v2.8h-5.6v-2.8h-14l8.4-12.6h-4.9l8.4-12.6h-4.2z"/><path fill="#1f5a4c" d="M304 47l9.75 15h-4.5l9 13.5h-5.25l9 13.5h-15v3h-6v-3h-15l9-13.5h-5.25l9-13.5h-4.5z"/><path fill="#2a7a5f" d="M258 30l14.95 23h-6.9l13.8 20.7h-8.05l13.8 20.7h-23v4.6h-9.2v-4.6h-23l13.8-20.7h-8.05l13.8-20.7h-6.9z"/><path fill="#ffd45e" d="M258 21l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z"/><g class="ny-l"><circle cx="253" cy="50" r="2.4" fill="#ff7a6b"/><circle cx="265" cy="60" r="2.4" fill="#ffd45e"/><circle cx="249" cy="70" r="2.4" fill="#7fc8ff"/><circle cx="262" cy="78" r="2.4" fill="#ff7a6b"/><circle cx="243" cy="88" r="2.4" fill="#ffd45e"/><circle cx="274" cy="88" r="2.4" fill="#7fc8ff"/></g><path fill="#eef5fc" d="M0 103q90-14 180-4t140-5v16H0z"/></svg>';
+const holiday = () => (S.set.ny === false ? null : holidayInfo());
+function holidayBanner() {
+  const ny = holiday();
+  if (!ny) return '';
+  const snow = Array.from({ length: 16 }, (_, i) => `<i style="left:${(i * 37 + 5) % 100}%;--s:${2 + (i % 3)}px;--d:${6 + (i % 5) * 1.3}s;--w:-${(i * 1.7) % 11}s"></i>`).join('');
+  return `<div class="ny-card">${NY_ART}<div class="ny-snow" aria-hidden="true">${snow}</div><div class="ny-t"><b>${h(ny.title)}</b><span>${h(ny.sub)}</span></div></div>`;
+}
 function viewAgenda() {
   const hearings = agenda();
   const clashIso = new Set(hearings.filter((x) => x.clashBusy).map((x) => x.iso.slice(0, 10)));
@@ -1291,7 +1300,7 @@ function viewAgenda() {
   if (f === 'mine') list = hearings.filter((x) => x.mine);
   if (f !== 'court') list = list.concat(busy).sort((x, y) => (x.iso < y.iso ? -1 : x.iso > y.iso ? 1 : 0));
   const nFresh = hearings.filter((x) => S.fresh.has(x.uid)).length;
-  let out = `<div class="head"><h1>Засідання</h1><button class="btn sm" data-act="mh-new">+ Вручну</button><button class="btn sec sm" data-act="refresh" ${S.busy ? 'disabled' : ''}>Оновити</button></div>${statusLine()}${nFresh > 1 ? `<div><button class="btn ghost sm" data-act="fresh-all">Позначити всі нові засідання (${nFresh}) переглянутими</button></div>` : ''}`;
+  let out = `${holidayBanner()}<div class="head"><h1>Засідання</h1><button class="btn sm" data-act="mh-new">+ Вручну</button><button class="btn sec sm" data-act="refresh" ${S.busy ? 'disabled' : ''}>Оновити</button></div>${statusLine()}${nFresh > 1 ? `<div><button class="btn ghost sm" data-act="fresh-all">Позначити всі нові засідання (${nFresh}) переглянутими</button></div>` : ''}`;
   if (hasOthers || hasBusy) {
     out += `<div class="seg"><button data-act="afilter" data-f="all" class="${f === 'all' ? 'on' : ''}">Усе</button>
       ${hasBusy ? `<button data-act="afilter" data-f="court" class="${f === 'court' ? 'on' : ''}">Лише суд</button>` : ''}
@@ -1504,6 +1513,8 @@ function viewSettings() {
     ${isNative ? '<p class="note">Застосунок планує нагадування під час кожного відкриття. Відкривайте його хоча б раз на кілька днів.</p>'
     : '<p class="note">На компʼютері сповіщення працюють, поки застосунок відкритий. Для надійних нагадувань додайте засідання в Календар (кнопка на сторінці «Засідання»).</p>'}
   </div>
+  ${holidayInfo() ? `<h2>Вигляд</h2>
+  <div class="card"><label class="chk"><input type="checkbox" data-set="ny" ${st.ny !== false ? 'checked' : ''}> Новорічна тема (до 6 січня, потім вимкнеться сама)</label></div>` : ''}
   <h2>Синхронізація між пристроями</h2>
   <div class="card">
     <div class="m">${sync}</div>
@@ -1524,6 +1535,7 @@ function viewSettings() {
 }
 function render() {
   const v = S.view;
+  document.documentElement.classList.toggle('ny', !!holiday());
   $('#view').innerHTML = v === 'agenda' ? viewAgenda() : v === 'dec' ? viewDecisions() : v === 'docs' ? viewDocs() : v === 'cases' ? viewCases() : v === 'search' ? viewSearch() : viewSettings();
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   const nb = $('#badge');
@@ -2067,6 +2079,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.set) {
     S.set[t.dataset.set] = t.type === 'checkbox' ? t.checked : t.value.trim();
     save();
+    if (t.dataset.set === 'ny') return render();
     if (t.type === 'checkbox' || t.dataset.set === 'mornT') scheduleReminders().then(() => { if (S.view === 'settings' && !$('#dlg').open) render(); });
     if (t.dataset.set === 'sort') render();
   } else if (t.dataset.item) {

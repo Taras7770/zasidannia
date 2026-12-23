@@ -103,4 +103,15 @@ assert.deepEqual(extractCaseNumbers(await fileToText(new TextEncoder().encode('a
   assert.equal(decSourceTime({ 2025: 'dsa', 2026: '2026-12-20T10:00:00.123456' }), Date.parse('2026-12-20T10:00:00.123Z'));
   assert.equal(decSourceTime({ local: 'local' }), 0); assert.equal(decSourceTime(null), 0);
 }
+// Новорічна тема вмикається і вимикається за київською датою
+{
+  const { holidayInfo, kyivToday } = await import('../web/core.js');
+  assert.equal(holidayInfo('2026-12-22'), null); assert.equal(holidayInfo('2027-01-07'), null);
+  assert.equal(holidayInfo('2026-12-23').sub, 'До Нового року 9 днів');
+  assert.equal(holidayInfo('2026-12-28').sub, 'До Нового року 4 дні');
+  assert.equal(holidayInfo('2026-12-30').sub, 'До Нового року 2 дні');
+  assert.ok(holidayInfo('2027-01-06'));
+  assert.ok(holidayInfo(kyivToday(Date.parse('2027-01-06T21:59:00Z'))));
+  assert.equal(holidayInfo(kyivToday(Date.parse('2027-01-06T22:00:00Z'))), null);
+}
 console.log('OK');

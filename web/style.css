@@ -178,3 +178,31 @@ details.m summary { cursor: pointer; color: var(--acc2); margin-top: 4px; }
 .sh-time { font-size: 30px; font-weight: 800; color: var(--acc2); line-height: 1.1; font-variant-numeric: tabular-nums; }
 .sh-wd { font-size: 13px; color: var(--mut); }
 .sh-where { font-size: 15px; line-height: 1.35; }
+
+/* Новорічна тема: діє, поки на <html> є клас ny (дати в core.js) */
+html.ny { --bg: #edf3fa; --line: #d3dfec; }
+@media (prefers-color-scheme: dark) { html.ny { --bg: #0c1522; --card: #15202f; --line: #283a50; } }
+.ny-card { position: relative; overflow: hidden; height: 104px; margin-bottom: 12px; border-radius: var(--rad); color: #fff;
+  background: linear-gradient(#10264a, #1b3a66 45%, #2f5688); }
+.ny-card > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+@media (min-width: 600px) { .ny-card > svg { left: auto; right: 0; width: 303px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); } }
+.ny-t { position: absolute; left: 16px; top: 16px; max-width: 58%; text-shadow: 0 1px 3px rgba(10,25,50,.6); }
+.ny-t b { display: block; font-size: 18px; line-height: 1.2; }
+.ny-t span { display: block; font-size: 14px; margin-top: 4px; }
+.ny-snow i { position: absolute; top: -6px; width: var(--s); height: var(--s); border-radius: 50%; background: #fff; opacity: .85;
+  animation: ny-fall var(--d) linear var(--w) infinite; }
+@keyframes ny-fall { to { transform: translate(14px, 116px); } }
+.ny-l circle { animation: ny-blink 2.4s ease-in-out infinite; }
+.ny-l circle:nth-child(even) { animation-delay: -1.2s; }
+@keyframes ny-blink { 50% { opacity: .35; } }
+/* Гірлянда на панелі розділів */
+html.ny #nav::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; height: 8px; pointer-events: none;
+  background: radial-gradient(circle at 12px 4px, #e2574c 3px, transparent 3.6px), radial-gradient(circle at 36px 4px, #e9b22f 3px, transparent 3.6px),
+    radial-gradient(circle at 60px 4px, #3f94d6 3px, transparent 3.6px), radial-gradient(circle at 84px 4px, #35a06d 3px, transparent 3.6px);
+  background-size: 96px 8px; }
+@media (min-width: 900px) { html.ny #nav::before { top: 50px; left: 12px; right: 12px; } }
+@media (prefers-reduced-motion: reduce) {
+  .ny-snow i { animation-play-state: paused; }
+  .ny-l circle { animation: none; }
+}

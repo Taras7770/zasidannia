@@ -57,6 +57,18 @@ export function kyivToday(now = Date.now()) {
   for (const x of tzFmt.formatToParts(new Date(now))) p[x.type] = x.value;
   return `${p.year}-${p.month}-${p.day}`;
 }
+// Новорічна тема: діє з 23.12.2026 до 06.01.2027 включно за Києвом, потім вимикається сама
+export const HOLIDAY = { from: '2026-12-23', to: '2027-01-06' };
+export function holidayInfo(today = kyivToday()) {
+  if (today < HOLIDAY.from || today > HOLIDAY.to) return null;
+  if (today >= '2027-01-01') return { title: 'З Новим 2027 роком!', sub: 'Мирного року і вдалих рішень' };
+  const n = Math.round((Date.parse('2027-01-01') - Date.parse(today)) / 864e5);
+  const left = `До Нового року ${n} ${n < 5 ? 'дні' : 'днів'}`;
+  if (today === '2026-12-31') return { title: 'З прийдешнім!', sub: 'Новий рік уже опівночі' };
+  if (today === '2026-12-24') return { title: 'Святий вечір', sub: left };
+  if (today === '2026-12-25') return { title: 'З Різдвом Христовим!', sub: left };
+  return { title: 'Зі святами!', sub: left };
+}
 export function kyivNowIso(now = Date.now()) {
   const p = {};
   for (const x of tzFmt.formatToParts(new Date(now))) p[x.type] = x.value;
